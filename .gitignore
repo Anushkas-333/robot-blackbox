@@ -1,0 +1,26 @@
+# Python-generated files
+__pycache__/
+*.py[oc]
+build/
+dist/
+wheels/
+*.egg-info
+
+# Virtual environments
+.venv
+
+# Local datasets, generated models, binaries and experimental outputs
+data/
+results/
+*.exe
+*.npz
+*.f32
+
+
+# ESP-IDF / PlatformIO generated files
+.pio/
+managed_components/
+sdkconfig.esp32s3
+*.local
+.env
+

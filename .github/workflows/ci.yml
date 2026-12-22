@@ -1,0 +1,44 @@
+name: Recorder regression checks
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+jobs:
+  portable-tests:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Build and run portable C++ regression
+        run: |
+          mkdir -p results
+          g++ -std=c++17 -O2 -Wall -Wextra -Werror edge/test_core.cpp -o results/edge_test
+          ./results/edge_test
+          g++ -std=c++17 -O2 -Wall -Wextra -Werror edge/test_wire_fixture.cpp -o results/wire_test
+          ./results/wire_test > results/wire_fixture.hex
+      - name: Transport and MQTT chunk tests
+        run: python -m unittest -v test_transport test_mqtt
+  firmware:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install pinned build environment
+        run: pip install platformio==6.2.0
+      - name: Cross-compile ESP32-S3 N8R8
+        run: pio run -d firmware -e esp32s3 -j 2
+  frozen-model:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install reference inference runtime
+        run: pip install tensorflow==2.20.0
+      - name: Verify quantized inputs, outputs and retention choices
+        run: python model_regression.py

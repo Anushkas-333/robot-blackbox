@@ -1,0 +1,12 @@
+{
+  "fold": 1,
+  "held_out_trials": [
+    "collision-03-15-12-53",
+    "contact-03-22-10-45"
+  ],
+  "clips": 116,
+  "collision_clips": 27,
+  "expected_collision_retained": 21,
+  "expected_retained": 24,
+  "score_source": "Actual host TFLite INT8 inference"
+}

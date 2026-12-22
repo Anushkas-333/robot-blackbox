@@ -1,0 +1,78 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Robotic incident recorder</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f2f5f6;color:#142f3b;font:15px system-ui,sans-serif}header{background:#142f3b;color:#fff;padding:25px max(22px,5vw);display:flex;justify-content:space-between;align-items:center;gap:20px}h1{font-size:26px;margin:0;font-weight:650}header p{margin:4px 0 0;color:#bdd3d5;font-size:13px}.badge{border:1px solid #65848e;border-radius:5px;padding:7px 12px;font-size:12px;white-space:nowrap}main{max-width:1320px;margin:24px auto;padding:0 24px}.metrics{display:grid;grid-template-columns:repeat(3,1fr);gap:14px}.metric,.panel{background:white;border:1px solid #d5e0e2;border-radius:9px}.metric{padding:17px}.metric small{color:#536d78;font-weight:600}.metric strong{display:block;font-size:26px;margin-top:6px}.grid{margin-top:18px;display:grid;grid-template-columns:minmax(255px,320px) minmax(0,1fr);gap:16px}.panel{padding:17px;min-width:0}.bar{display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:12px}h2{font-size:17px;margin:0}button,select{font:inherit;background:white;color:#142f3b;border:1px solid #bfd1d3;border-radius:5px;padding:8px;cursor:pointer}button:focus-visible,select:focus-visible{outline:3px solid #00877f}.items{max-height:495px;overflow:auto;display:grid;gap:5px}.row{text-align:left;display:flex;align-items:center;justify-content:space-between;width:100%;padding:11px;background:#f7f9f9;border:1px solid transparent}.row.active{background:#dfeeed;border-color:#007b73}.row small{display:block;color:#55717b}.row strong{font-size:14px}.score{background:#e5f0ee;border-radius:4px;padding:4px 6px;font-size:12px}.meta{display:grid;grid-template-columns:repeat(3,1fr);gap:12px;margin:0 0 18px}.meta dt{font-size:12px;color:#56717a}.meta dd{margin:4px 0 0;font-weight:650}.plot{width:100%;height:360px;background:#fafbfb;border:1px solid #dbe4e5;border-radius:5px}.note{font-size:12px;color:#55717b;margin:10px 0 0}.warning{color:#8e4616;font-weight:650}footer{font-size:12px;color:#56717a;padding:18px 0}@media(max-width:800px){.grid{grid-template-columns:1fr}.items{max-height:200px}.metrics{grid-template-columns:1fr}.plot{height:300px}header{align-items:flex-start;flex-direction:column}}
+</style></head>
+<body><header><div><h1>Robot Black Box</h1><p>Incident evidence and diagnostic review</p></div><span class="badge">__SOURCE_LABEL__</span></header>
+<main><section class="metrics" aria-label="Overview">
+<div class="metric"><small>Available records</small><strong id="total">0</strong></div>
+<div class="metric"><small>Waveform samples</small><strong id="samples">0</strong></div>
+<div class="metric"><small>Reported missing samples</small><strong id="missing">0</strong></div>
+</section><section class="grid">
+<div class="panel"><div class="bar"><h2>Incident records</h2><select id="sort" aria-label="Sort incidents"><option value="sequence">Sequence</option><option value="score">AI priority</option></select></div><div id="items" class="items"></div></div>
+<div class="panel"><div class="bar"><h2 id="title">Waveform</h2><button id="export">Export CSV</button></div>
+<dl class="meta"><div><dt>Source</dt><dd id="source">—</dd></div><div><dt>Sample rate</dt><dd id="rate">—</dd></div><div><dt>Raw INT8 priority</dt><dd id="priority">—</dd></div><div><dt>Capture tick</dt><dd id="trigger">—</dd></div><div><dt>Record ID</dt><dd id="id">—</dd></div><div><dt>Missing samples</dt><dd id="gap">—</dd></div></dl>
+<canvas id="plot" class="plot" role="img" aria-label="Incident waveform"></canvas><p id="note" class="note">Select an incident to inspect its waveform.</p></div>
+</section><footer>Recorder diagnostic prototype · Priority influences recording and transfer order. Models require source-specific validation.</footer></main>
+<script>
+const records=__INCIDENT_DATA__;
+const $=id=>document.getElementById(id);
+let selected=records[0]||null;
+$('total').textContent=records.length;$('samples').textContent=records.reduce((a,r)=>a+r.waveform.length,0).toLocaleString();$('missing').textContent=records.reduce((a,r)=>a+r.missing,0);
+function list(){
+ const ordered=[...records].sort((a,b)=>$('sort').value==='score'?b.score-a.score||a.sequence-b.sequence:a.sequence-b.sequence);
+ $('items').replaceChildren();
+ if(!ordered.length){const p=document.createElement('p');p.textContent='No downloaded records yet.';$('items').append(p);}
+ for(const r of ordered){
+  const button=document.createElement('button');button.className='row'+(r===selected?' active':'');
+  const left=document.createElement('span');const strong=document.createElement('strong');strong.textContent='Record '+r.sequence;
+  const detail=document.createElement('small');detail.textContent=r.source+' · '+r.waveform.length+' samples';left.append(strong,detail);
+  const score=document.createElement('span');score.className='score';score.textContent=r.score;button.append(left,score);
+  button.addEventListener('click',()=>{selected=r;list();display()});$('items').append(button);
+ }
+}
+function draw(){
+ const canvas=$('plot'),dpr=window.devicePixelRatio||1,rect=canvas.getBoundingClientRect();canvas.width=rect.width*dpr;canvas.height=rect.height*dpr;
+ const ctx=canvas.getContext('2d');ctx.scale(dpr,dpr);
+ const w=rect.width,h=rect.height,L=60,T=22,B=h-48,R=w-23;
+ ctx.fillStyle='#fafbfb';ctx.fillRect(0,0,w,h);
+ if(!selected)return;
+ const v=selected.waveform;let low=Math.min(...v),high=Math.max(...v);if(low===high){low-=1;high+=1}
+ const pad=(high-low)*.07;low-=pad;high+=pad;
+ const x=i=>L+(R-L)*i/(v.length-1);const y=a=>B-(B-T)*(a-low)/(high-low);
+ ctx.font='11px system-ui';ctx.fillStyle='#55717b';ctx.strokeStyle='#d7e2e4';
+ for(let i=0;i<=4;i++){
+  const value=low+(high-low)*i/4;ctx.beginPath();ctx.moveTo(L,y(value));ctx.lineTo(R,y(value));ctx.stroke();
+  ctx.textAlign='right';ctx.fillText(value.toFixed(2),L-8,y(value)+4);
+ }
+ for(let i=0;i<=4;i++){
+  const at=(v.length-1)*i/4;ctx.beginPath();ctx.moveTo(x(at),T);ctx.lineTo(x(at),B);ctx.stroke();
+  ctx.textAlign='center';ctx.fillText(((at-256)/selected.sample_rate).toFixed(2),x(at),B+18);
+ }
+ ctx.fillText('Time relative to capture trigger (s)',(L+R)/2,B+37);
+ ctx.save();ctx.translate(14,(B+T)/2);ctx.rotate(-Math.PI/2);ctx.fillText(selected.source==='torque'?'Joint torque (Nm)':'Acceleration magnitude (g)',0,0);ctx.restore();
+ ctx.setLineDash([5,5]);ctx.strokeStyle='#9c642d';ctx.beginPath();ctx.moveTo(x(256),T);ctx.lineTo(x(256),B);ctx.stroke();ctx.setLineDash([]);
+ ctx.lineWidth=1.6;ctx.strokeStyle='#007e77';ctx.beginPath();v.forEach((a,i)=>i===0?ctx.moveTo(x(i),y(a)):ctx.lineTo(x(i),y(a)));ctx.stroke();
+}
+function display(){
+ $('export').disabled=!selected;
+ if(!selected){draw();return}
+ $('title').textContent='Waveform · record '+selected.sequence;
+ $('source').textContent=selected.source;$('rate').textContent=selected.sample_rate+' Hz';$('priority').textContent=selected.score;
+ $('trigger').textContent=selected.tick_ms===null?'Preselected window':selected.tick_ms+' ms';$('id').textContent=selected.id;
+ $('gap').textContent=selected.missing;$('gap').className=selected.missing?'warning':'';
+ $('note').textContent=(selected.missing?'WARNING: reported missing samples. ':'')+selected.dataset+(selected.priority_model?' · '+selected.priority_model:'')+(selected.known_label?' · Reference label '+selected.known_label:'')+' · Dashed line marks capture position.';
+ draw();
+}
+$('sort').addEventListener('change',list);window.addEventListener('resize',draw);
+$('export').addEventListener('click',()=>{
+ if(!selected)return;const rows=['sample,time_seconds,value',...selected.waveform.map((v,i)=>[i,(i-256)/selected.sample_rate,v].join(','))];
+ const url=URL.createObjectURL(new Blob([rows.join('\n')],{type:'text/csv'}));const a=document.createElement('a');a.href=url;a.download='record_'+selected.sequence+'.csv';a.click();URL.revokeObjectURL(url);
+});
+list();display();
+</script></body></html>
+
