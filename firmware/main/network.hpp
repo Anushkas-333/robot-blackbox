@@ -44,10 +44,16 @@ public:
         std::memcpy(wifi.sta.ssid,configuration.ssid,std::strlen(configuration.ssid));
         std::memcpy(wifi.sta.password,configuration.password,std::strlen(configuration.password));
         wifi.sta.threshold.authmode=configuration.password[0]?WIFI_AUTH_WPA2_PSK:WIFI_AUTH_OPEN;
+        // Accept both hash-to-element and hunting-and-pecking for WPA3 hotspots.
+        wifi.sta.sae_pwe_h2e=WPA3_SAE_PWE_BOTH;
         initialized=true;
         return esp_wifi_set_mode(WIFI_MODE_STA)==ESP_OK&&esp_wifi_set_config(WIFI_IF_STA,&wifi)==ESP_OK&&esp_wifi_start()==ESP_OK;
     }
     bool connected()const{return online.load();}
+    void status(uint32_t (&info)[6])const{
+        info[0]=associated.load();info[1]=has_ip.load();info[2]=connected();
+        info[3]=disconnects.load();info[4]=reason.load();info[5]=broker_errors.load();
+    }
     bool publish(wire::Type type,uint32_t request,const void* data,size_t length){
         if(!online.load()||length>600)return false;
         wire::Header h{wire::Magic,uint16_t(type),uint16_t(length),request,0};
@@ -58,18 +64,25 @@ public:
     }
 private:
     static bool terminated(const char* value,size_t n){return std::memchr(value,0,n)!=nullptr;}
-    static void wifi_event(void* context,esp_event_base_t base,int32_t id,void*){
+    static void wifi_event(void* context,esp_event_base_t base,int32_t id,void* event){
         auto* self=static_cast<Network*>(context);
         if(base==WIFI_EVENT&&id==WIFI_EVENT_STA_START)esp_wifi_connect();
+        else if(base==WIFI_EVENT&&id==WIFI_EVENT_STA_CONNECTED)self->associated.store(true);
         else if(base==WIFI_EVENT&&id==WIFI_EVENT_STA_DISCONNECTED){
+            self->associated.store(false);self->has_ip.store(false);
+            ++self->disconnects;
+            if(event)self->reason.store(static_cast<wifi_event_sta_disconnected_t*>(event)->reason);
             self->online.store(false);esp_wifi_connect();
-        }else if(base==IP_EVENT&&id==IP_EVENT_STA_GOT_IP&&!self->mqtt_started){
+        }else if(base==IP_EVENT&&id==IP_EVENT_STA_GOT_IP){
+            self->has_ip.store(true);
+            if(self->mqtt_started)return;
             self->mqtt_started=esp_mqtt_client_start(self->client)==ESP_OK;
         }
     }
     static void mqtt_event(void* context,esp_event_base_t,int32_t id,void* event){
         auto* self=static_cast<Network*>(context);auto* e=static_cast<esp_mqtt_event_handle_t>(event);
-        if(id==MQTT_EVENT_CONNECTED){
+        if(id==MQTT_EVENT_ERROR){++self->broker_errors;}
+        else if(id==MQTT_EVENT_CONNECTED){
             self->online.store(true);esp_mqtt_client_subscribe(self->client,self->command_topic,1);
         }else if(id==MQTT_EVENT_DISCONNECTED){self->online.store(false);}
         else if(id==MQTT_EVENT_DATA&&self->handler&&e->data_len==e->total_data_len&&
@@ -85,6 +98,8 @@ private:
         }
     }
     bool initialized=false,mqtt_started=false;
+    std::atomic<uint32_t> disconnects{0},reason{0},broker_errors{0};
+    std::atomic<bool> associated{false},has_ip{false};
     std::atomic<bool> online{false};esp_mqtt_client_handle_t client=nullptr;Receive handler=nullptr;
     char broker[128]{},command_topic[88]{},event_topic[88]{};
 };

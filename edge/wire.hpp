@@ -7,8 +7,8 @@ constexpr uint32_t Magic=0x31584252u; // RBX1 little endian
 constexpr size_t Limit=4160;
 enum Type:uint16_t {
     ClipInput=1,Flush=2,Stream=3,Mode=4,Dump=5,Stats=6,Confirm=7,
-    Query=8,Wifi=9, Ack=0x80,Score=0x81,Saved=0x82,Status=0x83,RawMotion=0x84,
-    Inventory=0x85,Chunk=0x86,Error=0xff
+    Query=8,Wifi=9,NetworkQuery=10, Ack=0x80,Score=0x81,Saved=0x82,Status=0x83,RawMotion=0x84,
+    Inventory=0x85,Chunk=0x86,NetworkStatus=0x87,Error=0xff
 };
 struct Header{uint32_t magic;uint16_t type,length;uint32_t sequence,crc;};
 static_assert(sizeof(Header)==16);

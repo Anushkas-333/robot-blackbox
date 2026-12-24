@@ -1,27 +1,63 @@
-# Intelligent Robot Incident Recorder
+# Robot Black Box
 
-Independent embedded AI project — memory-constrained incident retention and quantization reliability using real KUKA joint torque recordings.
+**An ESP32-S3 incident recorder for investigating robot collisions.** It scores torque recordings on the device, preserves evidence across resets and sends higher-priority clips to a laptop first.
 
-## Current N8R8 software
+[Hardware results](docs/HARDWARE_TEST_LOG.md) · [Run the USB demo](docs/USB_DEMO.md) · [Firmware](firmware/main/main.cpp) · [Benchmark CSV](docs/benchmarks/load_results.csv)
 
-The firmware application, both INT8 model deployments, adaptive causal detector, FreeRTOS pipeline, persistent journal, serial and MQTT upload protocols, dashboard and host regression checks are implemented. The ESP32-S3 N8R8 cross-build succeeds. Actual target execution and physical tests await the board.
+## What happens when storage competes with incoming data?
 
-- [Board bring-up and exact commands](docs/BOARD_BRINGUP.md)
-- [On-device test log](docs/HARDWARE_TEST_LOG.md)
-- [Software results](SOFTWARE_RESULTS.md)
-- [Extended software validation](SOFTWARE_RESULTS_EXTENDED.md)
+The first firmware missed **128 samples** in each of two tests at the highest background load. The gaps occurred immediately after the recorder completed an incident window. Moving the UART interrupt handler into internal instruction RAM let the ESP32 keep receiving serial data while flash was busy. The revised firmware received **240,000 samples across four one-minute replays with no observed gaps**.
 
-Open results/board/demo_dashboard.html to view the real host fixture. Run scripts/test_all.ps1 from PowerShell for local tests. The VS Code Tasks menu has build, flash, host regression and demo viewer tasks.
-## What is working
+![Missing samples by firmware version and processing latency on the ESP32-S3](docs/board_load.png)
 
-- Python signal processing and model training on prepared data.
-- FP32 and INT8 TFLite conversion with paired inference validation.
-- Trial-separated five-fold experiments using 594 clips from ten original robot trials.
-- Fixed-capacity C++ recorder that retains complete 1,024-sample payloads.
-- Memory capacity sweeps, constructed missing-sample tests and simulated bounded-queue overload.
-- C++ signal feature and quantized input parity, plus live host INT8 requests and byte-for-byte verification of saved payloads.
+Each run used the same recorded KUKA joint-torque segment at 1 kHz. The 11 windows in each run represent repeated captures of the same events. The percentages describe a programmed background task. Actual processor utilization was not measured.
 
-Read [software results](SOFTWARE_RESULTS.md) for the measured outcome, plots, scope and limitations. The model runs in the host TFLite interpreter. The offline queue fixture replays the scores, and the live integration sends fresh inference requests from C++ to TensorFlow Lite for each recording. Actual ESP32 inference and FreeRTOS execution are next.
+## How it works
+
+```text
+Recorded torque over USB → adaptive trigger → 1,024-sample window
+                                                   ↓
+Laptop viewer ← verified transfer ← flash journal ← INT8 score
+```
+
+1. **Detect** abrupt changes using a threshold that adapts to recent signal noise. Keep 256 samples before the trigger and 768 starting at the trigger.
+2. **Score** each window using five time-domain features and a quantized neural network. Compare it with a small convolutional network on the same input clips.
+3. **Record** complete windows with a checksum and write the commit marker last. Separate FreeRTOS tasks handle reception, detection, inference, storage and transfer.
+4. **Recover** complete records on restart. Reclaim a record only after the laptop verifies and acknowledges its contents.
+
+## What the hardware tests showed
+
+| Test | Observation |
+|---|---|
+| Four-slot recording policy | In six batches of 116 total held-out clips, the feature model retained 21 of 27 collision clips. The CNN retained 9. |
+| Median processing time per clip | 2.943 ms for the feature model and 4.017 ms for the CNN on the initial build. |
+| Continuous USB replay | The final 75% load run received 938 of 938 blocks and recovered all 11 windows after reset. |
+| Interrupted append | A controlled restart after 2,048 of 4,096 payload bytes preserved the previous record. The recorder skipped the incomplete record. |
+
+The four-slot experiment tests which clips to keep in limited RAM. Continuous replay stores complete triggers in flash and ranks them for transfer. Retention and detection accuracy measure different outcomes.
+
+**Limits.** These tests use prerecorded industrial robot data. A controlled restart does not establish behavior during an electrical brownout. Wireless and live-sensor validation are deferred. The recorder is a diagnostic prototype. It does not control a robot.
+
+## Try it without hardware
+
+Run the portable tests from a clone using Python 3.12 and a C++17 compiler. No robot dataset is needed for these checks.
+
+```bash
+mkdir -p results
+g++ -std=c++17 -O2 -Wall -Wextra -Werror edge/test_core.cpp -o results/edge_test
+./results/edge_test
+g++ -std=c++17 -O2 -Wall -Wextra -Werror edge/test_wire_fixture.cpp -o results/wire_test
+./results/wire_test > results/wire_fixture.hex
+python -m unittest -v test_transport test_mqtt test_board_replay
+```
+
+The frozen model check uses derived features included in this repository.
+
+```bash
+uv run --no-project --python 3.12 --with "tensorflow==2.20.0" python model_regression.py
+```
+
+For hardware setup, see the [board guide](docs/BOARD_BRINGUP.md). The [hardware log](docs/HARDWARE_TEST_LOG.md) includes the laptop versus device score differences. See [software validation](SOFTWARE_RESULTS.md) and [held-out trials](SOFTWARE_RESULTS_EXTENDED.md) for the earlier research experiments. Paths under `results/` refer to generated local files. The repository includes [measured summaries](docs/benchmarks/) and excludes raw waveforms, local device backups and generated dashboards.
 
 ## Run the software phase again
 
@@ -47,21 +83,6 @@ uv run python summarize_results.py
 
 Optional preliminary checks include feature_reference.py followed by feature_check.cpp, memory_sweep.py, compare_memory.py and fault_test.py. Build the C++ checks with the UCRT64 bin directory on PATH.
 
-## Architecture
-
-```text
-Recorded joint torque -> five features -> calibrated INT8 inference
-                                              |
-                              bounded FIFO -> score-based recorder
-                                              |
-                                     retained raw clips
-```
-
-- The actual ESP32 implementation will acquire correctly framed sensor replay packets, extract these features, and invoke the generated INT8 model on the microcontroller.
-- recorder_core.hpp defines the portable fixed-size recorder and FIFO used in the host validation. Synchronization is necessary when concurrent FreeRTOS tasks access queues.
-- firmware_assets/ contains the preselected fold 1 model and its exact feature normalization and tensor scales. The fixture and expected outputs are generated under results/trial_validation/board_fixture/.
-- The host validation saves a manifest and full payloads for verification. Each replay batch simulates a period without offloading.
-
 ## Data sources
 
 - [Prepared joint torque data](https://zenodo.org/records/6461868)
@@ -71,4 +92,4 @@ Recorded joint torque -> five features -> calibrated INT8 inference
 
 Data is credited to the original researchers. This project studies how record selection, model precision, memory capacity and input interruptions affect retained evidence. It is a diagnostic software prototype.
 
-
+Development and testing involved substantial AI coding assistance. The hardware log distinguishes on-device measurements, replay experiments and simulations.

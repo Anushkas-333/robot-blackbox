@@ -2,6 +2,7 @@
 from pathlib import Path
 import argparse,json,struct
 from edge_transport import parse_record
+from board_results import results
 OUT=Path("results/board")
 def data_records(demo):
     if demo:
@@ -22,6 +23,8 @@ def main():
     data=json.dumps(records,allow_nan=False,separators=(",",":")).replace("<","\\u003c")
     template=Path("docs/viewer.html").read_text(encoding="utf8")
     html=template.replace("__INCIDENT_DATA__",data).replace("__SOURCE_LABEL__","Host replay fixture" if args.demo else "Verified incident inbox")
+    runs=[] if args.demo else results()
+    html=html.replace("__RUNS__",json.dumps(runs,allow_nan=False).replace("<",r"\u003c"))
     OUT.mkdir(exist_ok=True,parents=True)
     path=OUT/("demo_dashboard.html" if args.demo else "dashboard.html")
     path.write_text(html,encoding="utf8")

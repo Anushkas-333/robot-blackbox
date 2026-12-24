@@ -40,7 +40,7 @@ def fixture(c,cnn=False):
     output=dict(model="cnn" if cnn else "features",clips=len(rows),input_mismatches=input_mismatches,
                 score_mismatches_vs_laptop=score_mismatches,retained=len(saved),
                 retained_collisions=len(set(saved)&truth),matches_expected_ids=set(saved)==expected,
-                payloads_verified=len(saved),stats=c.stats())
+                payloads_verified=len(saved),saved_ids=saved,stats=c.stats())
     name="cnn" if cnn else "features"
     (OUT/f"{name}_fixture.json").write_text(json.dumps(output,indent=2))
     with (OUT/f"{name}_timing.csv").open("w",newline="") as f:
@@ -53,7 +53,7 @@ def stream(c,path,seconds=0,load=0,open_loop=False,cnn=False):
     if len(data)%4:raise ValueError("Float32 data length invalid")
     if seconds:data=data[:seconds*4000]
     c.request(LOAD,struct.pack("<I",load))
-    acks=set();errors=[];timings=[]
+    acks=set();errors=[];timings=[];blocks={}
     stop=threading.Event();reader=None
     def process(kind,seq,body):
         if kind==ACK:acks.add(seq)
@@ -72,13 +72,14 @@ def stream(c,path,seconds=0,load=0,open_loop=False,cnn=False):
         for i in range(0,len(data)//4,64):
             sleep=t0+i/1000-time.monotonic()
             if sleep>0:time.sleep(sleep)
-            else:max_late=max(max_late,-sleep)
+            max_late=max(max_late,time.monotonic()-(t0+i/1000))
             payload=struct.pack("<I",i)+data[4*i:4*(i+64)]
             if open_loop:
                 c.seq=(c.seq+1)&0xffffffff
                 c.port.write(frame(STREAM,c.seq,payload));c.port.flush()
             else:
                 for item in c.request(STREAM,payload,timeout=5):process(*item)
+            blocks[c.seq]=i
             sent+=1
         elapsed=time.monotonic()-t0
         # Drain event reports and finish queued flash writes.
@@ -90,7 +91,8 @@ def stream(c,path,seconds=0,load=0,open_loop=False,cnn=False):
         c.request(LOAD,struct.pack("<I",0))
     summary=dict(samples=len(data)//4,elapsed_seconds=elapsed,nominal_duration_seconds=len(data)/4000,
                  max_send_lateness_ms=max_late*1000,nominal_load=load,open_loop=open_loop,
-                 blocks_sent=sent,blocks_acknowledged=len(acks),transport_errors=errors,
+                 blocks_sent=sent,blocks_acknowledged=len(acks.intersection(blocks)),transport_errors=errors,
+                 unacknowledged_start_samples=[i for seq,i in blocks.items() if seq not in acks],
                  event_inference_reports=len(timings),stats=c.stats())
     stem=f"stream_{'cnn' if cnn else 'features'}_{'open' if open_loop else 'ack'}_load_{load}"
     (OUT/(stem+".json")).write_text(json.dumps(summary,indent=2))

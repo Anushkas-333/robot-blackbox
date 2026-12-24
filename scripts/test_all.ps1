@@ -14,6 +14,8 @@ try {
     if(Test-Path 'D:\robot-blackbox-tools\venv\Scripts\python.exe'){
         & 'D:\robot-blackbox-tools\venv\Scripts\python.exe' -B test_mqtt_loopback.py
         if($LASTEXITCODE){throw "MQTT loopback failed"}
+        & 'D:\robot-blackbox-tools\venv\Scripts\python.exe' -B test_mqtt_restart.py
+        if($LASTEXITCODE){throw "MQTT interruption test failed"}
     }
 }finally{Pop-Location}
 

@@ -259,6 +259,9 @@ void processing_task(void*){
             job.request=h.sequence;job.arg=wire::get<uint32_t>(b);job.remote=false;
             if(job.kind==JobKind::Download&&job.arg>2){error(h.sequence,"invalid policy");continue;}
             if(xQueueSend(storage_jobs,&job,0)!=pdTRUE){++storage_drops;error(h.sequence,"storage queue full");}
+        }else if(h.type==wire::NetworkQuery&&h.length==0){
+            uint32_t info[6]{};network.status(info);
+            send(wire::NetworkStatus,h.sequence,info,sizeof info);
         }else if(h.type==wire::Wifi&&h.length==sizeof(Network::Settings)){
             Network::Settings settings{};std::memcpy(&settings,b,sizeof settings);
             if(network.begin(settings,remote_command))ack(h.sequence);else error(h.sequence,"Wi-Fi configuration failed; restart to retry");

@@ -16,7 +16,7 @@
       "problemMatcher": []
     },
     {
-      "label": "Black Box: build N8R8 firmware",
+      "label": "Black Box: build N16R8 firmware",
       "type": "shell",
       "command": "powershell.exe",
       "args": [
@@ -30,7 +30,7 @@
       "problemMatcher": []
     },
     {
-      "label": "Black Box: flash N8R8",
+      "label": "Black Box: flash N16R8",
       "type": "shell",
       "command": "powershell.exe",
       "args": [
@@ -60,7 +60,7 @@
       "id": "serialPort",
       "type": "promptString",
       "description": "ESP32 UART COM port (check Device Manager)",
-      "default": "COM3"
+      "default": "COM8"
     }
   ]
 }

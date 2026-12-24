@@ -19,7 +19,7 @@ jobs:
           g++ -std=c++17 -O2 -Wall -Wextra -Werror edge/test_wire_fixture.cpp -o results/wire_test
           ./results/wire_test > results/wire_fixture.hex
       - name: Transport and MQTT chunk tests
-        run: python -m unittest -v test_transport test_mqtt
+        run: python -m unittest -v test_transport test_mqtt test_board_replay
   firmware:
     runs-on: ubuntu-latest
     steps:
@@ -29,7 +29,7 @@ jobs:
           python-version: '3.12'
       - name: Install pinned build environment
         run: pip install platformio==6.2.0
-      - name: Cross-compile ESP32-S3 N8R8
+      - name: Cross-compile ESP32-S3 N16R8
         run: pio run -d firmware -e esp32s3 -j 2
   frozen-model:
     runs-on: ubuntu-latest

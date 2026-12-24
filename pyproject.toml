@@ -1,7 +1,7 @@
 [project]
 name = "robot-blackbox"
 version = "0.1.0"
-description = "Add your description here"
+description = "ESP32-S3 incident recording, INT8 model validation and USB replay analysis"
 readme = "README.md"
 requires-python = ">=3.12"
 dependencies = [

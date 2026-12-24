@@ -37,7 +37,7 @@ try {
     if($Port){$opts+=@('--target','upload','--upload-port',$Port)}
     & "$Tools\venv\Scripts\pio.exe" @opts
     if ($LASTEXITCODE) {throw "ESP32-S3 build failed"}
-    $out="$root\results\firmware-n8r8"
+    $out="$root\results\firmware-n16r8"
     New-Item -ItemType Directory -Path $out -Force | Out-Null
     foreach($file in 'firmware.bin','bootloader.bin','partitions.bin','firmware.elf'){
         Copy-Item -LiteralPath "$Tools\build\esp32s3\$file" -Destination $out -Force
@@ -45,5 +45,14 @@ try {
     Copy-Item -LiteralPath "$stage\firmware\sdkconfig.esp32s3" -Destination "$out\sdkconfig.txt" -Force
     Copy-Item -LiteralPath "$stage\firmware\dependencies.lock" -Destination "$out\dependencies.lock" -Force
     Copy-Item -LiteralPath "$out\firmware.bin" -Destination "$root\results\firmware.bin" -Force
+    $receipt=[ordered]@{
+     target='ESP32-S3 N16R8';flash_bytes=16777216;psram_bytes=8388608
+     app_image_bytes=(Get-Item "$out/firmware.bin").Length
+     sha256=(Get-FileHash "$out/firmware.bin").Hash
+     bootloader_sha256=(Get-FileHash "$out/bootloader.bin").Hash
+     partition_sha256=(Get-FileHash "$out/partitions.bin").Hash
+     uart_isr_iram=[bool](Select-String -Quiet -Path "$out/sdkconfig.txt" -Pattern '^CONFIG_UART_ISR_IN_IRAM=y')
+    }
+    $receipt | ConvertTo-Json | Set-Content "$out/build_receipt.json" -Encoding utf8
     Get-FileHash "$out\firmware.bin" -Algorithm SHA256
 } finally { Pop-Location }

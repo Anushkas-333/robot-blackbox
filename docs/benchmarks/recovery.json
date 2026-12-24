@@ -1,0 +1,11 @@
+{
+  "test": "controlled software restart after partial write",
+  "physical_power_cut": false,
+  "recovered": 78,
+  "discarded_uncommitted": 79,
+  "verified_payload_prefix": 2048,
+  "erased_tail": 2048,
+  "marker": "0xffffffff",
+  "restored_queue_empty": true,
+  "passed": true
+}

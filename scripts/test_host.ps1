@@ -14,4 +14,6 @@ try {
     if($LASTEXITCODE){throw "Python transport validation failed"}
     & .\.venv\Scripts\python.exe -B test_mqtt.py
     if($LASTEXITCODE){throw "MQTT chunk validation failed"}
+    & .\.venv\Scripts\python.exe -B -m unittest -v test_board_replay
+    if($LASTEXITCODE){throw "Replay checker validation failed"}
 } finally { Pop-Location }
