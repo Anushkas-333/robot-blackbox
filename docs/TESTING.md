@@ -6,8 +6,8 @@ Run these commands from the repository root. The first check requires only Pytho
 
 ```bash
 python scripts/check_results.py
-uv run --no-project --python 3.12 --with tensorflow==2.20.0 python scripts/check_results.py --inference
-uv run --no-project --python 3.12 --with tensorflow==2.20.0 python model_regression.py
+uv run --no-project --python 3.12 --with-requirements requirements-inference.txt python scripts/check_results.py --inference
+uv run --no-project --python 3.12 --with-requirements requirements-inference.txt python model_regression.py
 ```
 
 The motion check uses eight quantized features per clip. It checks all 13 predictions against board measurements and allows at most one quantization step of runtime variation per output. It does not need a serial port. The torque regression uses the separate [frozen reference](../fixtures/model_reference.json).

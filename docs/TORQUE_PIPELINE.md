@@ -11,14 +11,14 @@ Use PowerShell in the project folder.
 ```powershell
 uv sync
 uv run python train_model.py
-uv run --no-project --python 3.12 --with "tensorflow==2.20.0" python quantize_model.py
-uv run --no-project --python 3.12 --with "tensorflow==2.20.0" python benchmark_models.py
+uv run --no-project --python 3.12 --with-requirements requirements-inference.txt python quantize_model.py
+uv run --no-project --python 3.12 --with-requirements requirements-inference.txt python benchmark_models.py
 uv run python export_clips.py
 uv run python prepare_raw_data.py
 uv run python validate_raw_trials.py
-uv run --no-project --python 3.12 --with "tensorflow==2.20.0" python validate_quantized_trials.py
+uv run --no-project --python 3.12 --with-requirements requirements-inference.txt python validate_quantized_trials.py
 uv run python run_host_validation.py
-uv run --no-project --python 3.12 --with "tensorflow==2.20.0" python run_live_validation.py
+uv run --no-project --python 3.12 --with-requirements requirements-inference.txt python run_live_validation.py
 uv run python summarize_results.py
 ```
 

@@ -55,7 +55,7 @@ python scripts/check_results.py
 This checks the published session split, confusion matrix, cue outcomes, timing, UART totals and the model digest. To run the actual INT8 model on the 13 published input vectors, use [uv](https://docs.astral.sh/uv/).
 
 ```bash
-uv run --no-project --python 3.12 --with tensorflow==2.20.0 python scripts/check_results.py --inference
+uv run --no-project --python 3.12 --with-requirements requirements-inference.txt python scripts/check_results.py --inference
 ```
 
 For the C++17 recorder, transport and capture tests, see [portable tests](docs/TESTING.md). GitHub Actions also cross-compiles the firmware. The physical bench tests are documented separately.

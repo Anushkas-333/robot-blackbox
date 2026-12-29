@@ -5,7 +5,7 @@ try {
     & .\scripts\test_cnn.ps1
     & .\.venv\Scripts\python.exe -B test_board_client.py
     if($LASTEXITCODE){throw "Fixture protocol simulation failed"}
-    uv run --no-project --python 3.12 --with "tensorflow==2.20.0" python model_regression.py
+    uv run --no-project --python 3.12 --with-requirements requirements-inference.txt python model_regression.py
     if($LASTEXITCODE){throw "Model regression failed"}
     & .\.venv\Scripts\python.exe -B freeze_baseline.py
     if($LASTEXITCODE){throw "Baseline checksum failed"}

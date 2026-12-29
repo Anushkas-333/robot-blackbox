@@ -149,7 +149,7 @@ Use `motion_board.py arm` to keep motion recording enabled after the script exit
 ### Retrain only when the dataset changes
 
 ```powershell
-uv run --no-project --python 3.12 --with "tensorflow==2.20.0" python motion_train.py --deploy
+uv run --no-project --python 3.12 --with-requirements requirements-inference.txt python motion_train.py --deploy
 pio run -d firmware -e esp32s3 --target upload --upload-port COM8
 & $py blackbox_client.py --port COM8 motion --trained
 ```
