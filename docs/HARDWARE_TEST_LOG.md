@@ -34,7 +34,7 @@ A follow-up laptop run with TensorFlow Lite BUILTIN_REF reduced the CNN collisio
 
 ## First manual reset trial
 
-The user pressed RESET after the flash writes finished. All five audit checks passed. The ESP32 recovered all 11 candidate recordings, with no missing samples, queue drops, storage errors or inference errors. The median of the 11 processing times was 3.084 ms and the maximum was 3.165 ms. Record 3 (score 127) arrived before record 1 (score -62), demonstrating priority delivery. The scores are signed INT8 values. These results cover one replay and a restart after completed writes. The number of triggers alone does not establish how many were true collisions.
+The board was manually reset after the flash writes finished. All five audit checks passed. The ESP32 recovered all 11 candidate recordings, with no missing samples, queue drops, storage errors or inference errors. The median of the 11 processing times was 3.084 ms and the maximum was 3.165 ms. Record 3 (score 127) arrived before record 1 (score -62), demonstrating priority delivery. The scores are signed INT8 values. These results cover one replay and a restart after completed writes. The number of triggers alone does not establish how many were true collisions.
 
 Evidence is in `results/board/replay_20261223_214356/`. The board dashboard is generated from the local inbox. Regenerating it after additional runs will include those records too.
 
@@ -69,17 +69,15 @@ The board repeated both 116-clip tests. Every collision score matched the previo
 
 ## Final USB acceptance test
 
-The installed application adds optional connection status reporting and retains the IRAM change. Its SHA-256 is `6A81D1220C36C6A1DBEBD2ECC880452A8F9BC7CC3D2E6BE4AE5ADE7014C81C93`. The last 75% nominal-load test ran with Wi-Fi disconnected. It received 938/938 blocks with no missing samples and verified all 11 waveforms after a reset. The median event processing time was 10.584 ms and the maximum was 10.776 ms. This confirms the high-load USB path on the final application. The complete four-load comparison above belongs to the preceding IRAM build. The local run directory is `results/board/replay_20261223_222523/`.
+This December 23 build added optional connection status reporting and retains the IRAM change. Its SHA-256 is `6A81D1220C36C6A1DBEBD2ECC880452A8F9BC7CC3D2E6BE4AE5ADE7014C81C93`. The last 75% nominal-load test ran with Wi-Fi disconnected. It received 938/938 blocks with no missing samples and verified all 11 waveforms after a reset. The median event processing time was 10.584 ms and the maximum was 10.776 ms. This confirms the high-load USB path on the final application. The complete four-load comparison above belongs to the preceding IRAM build. The local run directory is `results/board/replay_20261223_222523/`.
 
 The dashboard contains repeated tests. Select Final USB for the last 11 captures. Across all sessions there are 111 records, including 110 windows from repeated replays and one recovered record from the interrupted append test. Each stored file passed checksum verification.
 
-## Wireless and portfolio notes
+## Wireless test scope
 
 The loopback test restarted a real MQTT broker after 512 bytes using a simulated sender with a verified ESP32 record. The receiver retried the full record and stored a single file despite a duplicate transfer. The local test issued exactly one application-level acknowledgment. This exercise used no radio.
 
-A concise project description for an interview is “I tested an ESP32-S3 recorder that prioritizes robot torque events with an INT8 neural network. Stress testing exposed dropped serial samples during recording. Moving the serial interrupt handler into internal RAM eliminated observed gaps in four one-minute replays. I verified recovery by comparing stored waveforms with the source after restart.”
-
-Development and testing were AI-assisted. Distinguish personally performed experiments from automated firmware changes, and identify the input as replayed industrial robot data. This incident recorder is intended for diagnosis only.
+Development and testing used AI coding assistance. The torque experiments used USB replay. The later motion trials used a physical MPU6050.
 
 ## Hands-on experiments
 
@@ -87,7 +85,7 @@ Start in the VS Code PowerShell terminal. Keep the board on its UART USB socket.
 
 ```powershell
 Set-Location "$env:USERPROFILE\Documents\robot-blackbox"
-$py = 'D:\robot-blackbox-tools\venv\Scripts\python.exe'
+$py = 'python'
 & $py blackbox_client.py --port COM8 stats
 & $py board_replay_check.py --port COM8 --manual-reset
 ```
@@ -104,5 +102,23 @@ $py = 'D:\robot-blackbox-tools\venv\Scripts\python.exe'
 | Load sweep | Updated firmware collected 240,000 samples across four runs | Passed |
 | Interrupted append | Partial payload and absent commit marker verified | Software restart passed. Physical power cut untested |
 | Local Wi-Fi / MQTT interruption | Local simulation passed. Two board connection attempts timed out. No wireless result claimed | Deferred by choice |
-| Optional sensor | Sample rate, FIFO overflows and separate labeled motion sessions | USB-only setup, deferred |
-| Board dashboard | Verified files and run summaries | Generated, browser review pending |
+| MPU6050 | Live USB capture at about 200 Hz, repeated startup and data continuity checks | 15 sessions collected. [Live results](MOTION_RESULTS.md) |
+| Board dashboard | Verified files and run summaries | Local review tool |
+
+## MPU6050 stop and restart test, 28 December 2026
+
+Two repeated captures on the earlier app reported one overflow each and started at index 1. The motion task had left the sensor FIFO running while idle. The revised driver stops FIFO writes and interrupts between sessions, waits for configuration to settle and verifies that the FIFO is empty. It reads the previous interrupt status while sampling is disabled and retains the usual overflow checks from the first poll onward. See registers 58 and 106 in the [MPU-6050 register map](https://invensense.tdk.com/wp-content/uploads/2015/02/MPU-6000-Register-Map.pdf).
+
+The board matched the backup app and partition table before the update. The replacement app was written at 0x10000 and verified by flash readback digest. Its SHA-256 is `078197D7BA87BDF4A5623E372DD06EB7C7DB76CA722DCF595F422E81E4534F78`.
+
+| Test | Samples | Observations |
+|---|---:|---|
+| Five 5-second captures separated by idle intervals | 960, 961, 957, 965, 957 | Every session began at 0. Zero reported overflows, communication errors or index gaps. |
+| First 30-second capture | 5,961 | One unexplained movement at index 2,071. Excluded from the quiet baseline. |
+| Second 30-second capture | 5,955 | Accepted desk baseline. Five complete 1,024-sample windows. Mean magnitude 1.046 g, standard deviation 0.0033 g. |
+
+Both longer sessions began at zero, had zero reported overflows and index gaps, and averaged 199.76 samples/s after the first second by host receipt time. Startup is included in the 30-second wall time. These are live stream checks, not a calibration or a classifier evaluation. Local receipts are under `results/board/mpu_*` and `results/motion_sessions/`.
+
+## Trained motion application, 28 December 2026
+
+The INT8 motion classifier was compiled into the application image and verified after flashing. The [motion report](benchmarks/motion_results.json) contains the image digest, held-out metrics and the six-prompt live test. The device committed six live events with zero reported sensor or storage errors. Two class labels differed from the prompts. Read the [test procedure and limitations](MOTION_RESULTS.md) for a breakdown.

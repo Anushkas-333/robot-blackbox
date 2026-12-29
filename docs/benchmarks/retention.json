@@ -1,0 +1,21 @@
+{
+  "batches": 6,
+  "slots_per_batch": 4,
+  "collision_clips": 27,
+  "features": {
+    "clips": 116,
+    "retained": 24,
+    "retained_collisions": 21,
+    "input_mismatches": 0,
+    "score_mismatches_vs_laptop": 3,
+    "payloads_verified": 24
+  },
+  "cnn": {
+    "clips": 116,
+    "retained": 24,
+    "retained_collisions": 9,
+    "input_mismatches": 0,
+    "score_mismatches_vs_laptop": 26,
+    "payloads_verified": 24
+  }
+}

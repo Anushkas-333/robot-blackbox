@@ -11,6 +11,7 @@
 #if __has_include("firmware_assets/motion_model.h")
 #include "firmware_assets/motion_model.h"
 #include "firmware_assets/motion_config.h"
+#include "edge/motion_features.hpp"
 #define BLACKBOX_MOTION_MODEL 1
 #endif
 class Classifier {
@@ -59,7 +60,14 @@ public:
         }
 #ifdef BLACKBOX_MOTION_MODEL
         else {
-            auto features=extract_features(clip);count=features.size();
+#ifdef BLACKBOX_TEMPORAL
+            auto features=motion_features(clip);
+#else
+            auto features=extract_features(clip);
+#endif
+            static_assert(sizeof(motion_mean)/sizeof(double)==std::tuple_size<decltype(features)>::value);
+            static_assert(sizeof(motion_scale)==sizeof(motion_mean));
+            count=features.size();
             for(size_t i=0;i<count;i++){
                 float normalized=static_cast<float>(double(features[i])-motion_mean[i]);
                 normalized=static_cast<float>(double(normalized)/motion_scale[i]);

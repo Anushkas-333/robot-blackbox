@@ -19,9 +19,27 @@ public:
     bool read(uint8_t reg,void* data,size_t size){
         return i2c_master_transmit_receive(device,&reg,1,static_cast<uint8_t*>(data),size,100)==ESP_OK;
     }
+    bool stop(){
+        if(!device)return true;
+        // Don't leave the FIFO filling (or the data-ready IRQ firing) while idle.
+        if(adxl)return write(0x2e,0)&&write(0x2d,0)&&write(0x38,0);
+        return write(0x38,0)&&write(0x23,0)&&write(0x6a,0);
+    }
     bool reset_fifo(){
         if(adxl)return write(0x38,0)&&write(0x38,0x8a);
-        return write(0x23,0)&&write(0x6a,0x04)&&write(0x6a,0x40)&&write(0x23,0x08);
+        // MPU-6050: USER_CTRL.FIFO_EN must already be clear before FIFO_RESET.
+        if(!stop()||!write(0x6a,0x04))return false;
+        for(int attempt=0;attempt<10;attempt++){
+            uint8_t control=0;
+            if(!read(0x6a,&control,1))return false;
+            if(control&0x04){vTaskDelay(1);continue;}
+            // INT_STATUS is read-to-clear. Drain *previous* status only while
+            // quiescent. The first poll of the new stream still checks overflow.
+            uint8_t old_status=0, count[2]{};
+            if(!read(0x3a,&old_status,1)||!read(0x72,count,2)||count[0]||count[1])return false;
+            return write(0x6a,0x40)&&write(0x38,0x11)&&write(0x23,0x08);
+        }
+        return false;
     }
     bool begin(){
         if(!bus){
@@ -48,9 +66,12 @@ public:
                    write(0x2f,0)&&reset_fifo()&&write(0x2e,0x03)&&write(0x2d,0x08);
         }
         if(!read(0x75,&id,1) || (id!=0x68 && id!=0x69))return false;
-        if(!write(0x6b,1))return false;
+        if(!write(0x6b,1)||!stop())return false;
         vTaskDelay(pdMS_TO_TICKS(100));
-        return write(0x19,4)&&write(0x1a,3)&&write(0x1c,0x10)&&reset_fifo()&&write(0x38,0x11);
+        if(!write(0x19,4)||!write(0x1a,3)||!write(0x1c,0x10))return false;
+        // Let the new scale and low-pass filter settle before admitting sample 0.
+        vTaskDelay(pdMS_TO_TICKS(50));
+        return reset_fifo();
     }
     // Return -1 for I2C failure, -2 for FIFO overflow (unknown loss count).
     int poll(int16_t output[][3],size_t capacity){

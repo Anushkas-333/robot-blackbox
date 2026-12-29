@@ -1,0 +1,14 @@
+id,session,kind,actual,predicted,processing_us,arena_bytes,in_0,in_1,in_2,in_3,in_4,in_5,in_6,in_7,normal_i8,tap_i8,vibration_i8
+14,session04,background,normal,normal,4761,3136,-59,-61,-28,-105,-99,-108,-84,-75,92,-128,-93
+15,session04,trigger,normal,tap,4425,3136,-28,-31,-35,21,-26,-114,-10,-56,-119,20,-28
+16,session04,background,normal,normal,4415,3136,-69,-59,55,-105,127,-28,-63,-76,127,-128,-128
+17,session04,background,normal,normal,4394,3136,-64,-67,-16,-108,17,127,-83,-78,127,-128,-128
+18,session04,background,normal,normal,4419,3136,-57,-53,61,-104,-80,-56,-84,-78,127,-128,-127
+31,session03,trigger,tap,tap,4401,3136,32,60,-31,66,-102,-109,65,96,-128,127,-128
+32,session03,trigger,tap,tap,4422,3136,28,60,-9,44,-99,-113,45,66,-128,127,-128
+33,session03,trigger,tap,tap,4408,3136,17,44,-22,23,-90,-106,39,47,-128,127,-128
+34,session03,trigger,tap,tap,4424,3136,19,40,-29,41,-91,-103,42,50,-128,127,-128
+47,session03,trigger,vibration,vibration,4405,3136,-50,-59,-64,-45,-12,-34,-66,-68,-77,-127,76
+48,session03,trigger,vibration,vibration,4440,3136,15,3,-71,30,11,-111,-7,-30,-124,-38,34
+49,session03,trigger,vibration,vibration,4417,3136,85,73,-64,-69,-112,73,-8,-8,-126,-127,125
+50,session03,trigger,vibration,vibration,4438,3136,-19,-42,-71,-17,13,-73,-59,-66,-127,-128,127

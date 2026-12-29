@@ -1,0 +1,332 @@
+{
+  "classes": [
+    "normal",
+    "tap",
+    "vibration"
+  ],
+  "seed": 2027,
+  "model": "temporal",
+  "train_windows": 46,
+  "development_cv": {
+    "original": {
+      "confusion": [
+        [
+          13,
+          1,
+          4
+        ],
+        [
+          3,
+          8,
+          4
+        ],
+        [
+          3,
+          1,
+          9
+        ]
+      ],
+      "accuracy": 0.6521739130434783,
+      "correct": 30,
+      "total": 46,
+      "macro_f1": 0.6475675675675676
+    },
+    "temporal": {
+      "confusion": [
+        [
+          16,
+          0,
+          2
+        ],
+        [
+          0,
+          14,
+          1
+        ],
+        [
+          1,
+          1,
+          11
+        ]
+      ],
+      "accuracy": 0.8913043478260869,
+      "correct": 41,
+      "total": 46,
+      "macro_f1": 0.8874779541446208
+    }
+  },
+  "fp32_test": {
+    "confusion": [
+      [
+        4,
+        1,
+        0
+      ],
+      [
+        0,
+        4,
+        0
+      ],
+      [
+        0,
+        0,
+        4
+      ]
+    ],
+    "accuracy": 0.9230769230769231,
+    "correct": 12,
+    "total": 13,
+    "macro_f1": 0.9259259259259259
+  },
+  "int8_test": {
+    "confusion": [
+      [
+        4,
+        1,
+        0
+      ],
+      [
+        0,
+        4,
+        0
+      ],
+      [
+        0,
+        0,
+        4
+      ]
+    ],
+    "accuracy": 0.9230769230769231,
+    "correct": 12,
+    "total": 13,
+    "macro_f1": 0.9259259259259259
+  },
+  "model_bytes": 3400,
+  "sha256": "a0f9069854390cbd7ba7c4e510e1abeebe68325c1ffb9f6d502383d47321c9aa",
+  "operators": [
+    "FULLY_CONNECTED",
+    "FULLY_CONNECTED",
+    "FULLY_CONNECTED",
+    "SOFTMAX"
+  ],
+  "input_quantization": [
+    0.017092255875468254,
+    -34
+  ],
+  "output_quantization": [
+    0.00390625,
+    -128
+  ],
+  "tf_version": "2.20.0",
+  "samples": 89856,
+  "sessions": 15,
+  "board": {
+    "median_us": 4419,
+    "p95_us": 4761,
+    "max_us": 4761,
+    "peak_arena_used_bytes": 3136,
+    "allocated_bytes": 16384,
+    "exact_inputs": 13,
+    "matching_predictions": 13,
+    "exact_score_vectors": 13,
+    "max_score_delta": 0,
+    "errors": {
+      "sensor_errors": 0,
+      "sensor_overflows": 0,
+      "bad_frames": 0,
+      "rx_drops": 0,
+      "storage_errors": 0,
+      "storage_drops": 0,
+      "upload_errors": 0,
+      "missing_samples": 0,
+      "inference_errors": 0,
+      "inference_queue_drops": 0
+    }
+  },
+  "restart_and_load": {
+    "records": 114,
+    "oldest_pending_restored": 112,
+    "live_replays": [
+      [
+        112,
+        "normal"
+      ],
+      [
+        113,
+        "tap"
+      ],
+      [
+        114,
+        "vibration"
+      ]
+    ],
+    "runs": [
+      {
+        "nominal_load": 0,
+        "matched": 13,
+        "exact": 13,
+        "median_us": 4427,
+        "max_us": 4747
+      },
+      {
+        "nominal_load": 75,
+        "matched": 13,
+        "exact": 13,
+        "median_us": 11932,
+        "max_us": 12247
+      }
+    ],
+    "counters": {
+      "sensor_errors": 0,
+      "sensor_overflows": 0,
+      "bad_frames": 0,
+      "rx_drops": 0,
+      "storage_errors": 0,
+      "storage_drops": 0,
+      "upload_errors": 0,
+      "missing_samples": 0,
+      "inference_errors": 0,
+      "inference_queue_drops": 0,
+      "committed": 0
+    }
+  },
+  "firmware": {
+    "target": "ESP32-S3 N16R8",
+    "app_image_bytes": 1092880,
+    "sha256": "7740D777A2615F53F09C8BC20018361EAE48C74E5E3C14627E3087CD4E046999",
+    "uart_isr_iram": true
+  },
+  "firmware_preprocessing": {
+    "triggered_windows": 41,
+    "matched_int8_values": 328
+  },
+  "live": {
+    "correct": 4,
+    "extra_events": [],
+    "delta": {
+      "sensor_errors": 0,
+      "sensor_overflows": 0,
+      "bad_frames": 0,
+      "rx_drops": 0,
+      "storage_errors": 0,
+      "storage_drops": 0,
+      "upload_errors": 0,
+      "missing_samples": 0,
+      "inference_errors": 0,
+      "inference_queue_drops": 0,
+      "detected": 6,
+      "inferred": 6,
+      "committed": 6,
+      "abandoned_windows": 0
+    },
+    "rejected": 0,
+    "cancelled": false,
+    "time_s": 62.59,
+    "cues": [
+      {
+        "cue_s": 6,
+        "requested": "tap",
+        "prediction": "tap",
+        "correct": true
+      },
+      {
+        "cue_s": 15,
+        "requested": "vibration",
+        "prediction": "vibration",
+        "correct": true
+      },
+      {
+        "cue_s": 24,
+        "requested": "vibration",
+        "prediction": "vibration",
+        "correct": true
+      },
+      {
+        "cue_s": 33,
+        "requested": "tap",
+        "prediction": "vibration",
+        "correct": false
+      },
+      {
+        "cue_s": 42,
+        "requested": "vibration",
+        "prediction": "normal",
+        "correct": false
+      },
+      {
+        "cue_s": 51,
+        "requested": "tap",
+        "prediction": "tap",
+        "correct": true
+      }
+    ],
+    "events": [
+      {
+        "id": 1570,
+        "label": "tap",
+        "scores": [
+          -127,
+          122,
+          -123
+        ],
+        "processing_us": 4893,
+        "arena_bytes": 3136
+      },
+      {
+        "id": 3276,
+        "label": "vibration",
+        "scores": [
+          -128,
+          -128,
+          127
+        ],
+        "processing_us": 4824,
+        "arena_bytes": 3136
+      },
+      {
+        "id": 5043,
+        "label": "vibration",
+        "scores": [
+          -126,
+          -126,
+          124
+        ],
+        "processing_us": 4842,
+        "arena_bytes": 3136
+      },
+      {
+        "id": 6905,
+        "label": "vibration",
+        "scores": [
+          -122,
+          -27,
+          21
+        ],
+        "processing_us": 4839,
+        "arena_bytes": 3136
+      },
+      {
+        "id": 8629,
+        "label": "normal",
+        "scores": [
+          72,
+          -119,
+          -81
+        ],
+        "processing_us": 4836,
+        "arena_bytes": 3136
+      },
+      {
+        "id": 10489,
+        "label": "tap",
+        "scores": [
+          -128,
+          125,
+          -125
+        ],
+        "processing_us": 4839,
+        "arena_bytes": 3136
+      }
+    ]
+  }
+}

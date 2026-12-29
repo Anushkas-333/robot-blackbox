@@ -1,5 +1,11 @@
 # Board deployment assets
 
+## MPU6050 motion classifier
+
+`motion_model.h` contains the 3,400-byte INT8 recognizer. `motion_config.h` holds the training means, scales, quantization parameters and tap priority index. The [motion features](../edge/motion_features.hpp) describe amplitude, rates of change and how movement is distributed around a trigger. Outputs are normal, tap and vibration, in that order. The recorder uses the tap score for incident priority. The firmware also includes the two independent torque models below.
+
+## Robot torque models
+
 These are generated from predetermined fold 1, trained on eight of the ten original trials. The remaining two trials provide a repeatable 116-clip development fixture.
 
 - model_int8.tflite and model_data.h hold the same full integer model.

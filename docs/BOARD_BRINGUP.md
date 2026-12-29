@@ -1,29 +1,32 @@
 # ESP32-S3 N16R8 bring-up
 
-## Your parts
+## Hardware
 
-Use the pre-soldered ESP32-S3 N16R8 (16 MB flash, 8 MB octal PSRAM) and a USB data cable. No soldering or breadboard is needed. The recorder runs the real torque-replay experiments without a sensor. A pre-soldered MPU6050 or ADXL345 and female-to-female wires add the physical motion experiment later.
+Use the pre-soldered ESP32-S3 N16R8 (16 MB flash, 8 MB octal PSRAM) and a USB data cable. No soldering or breadboard is needed. The recorder runs the real torque-replay experiments without a sensor. A pre-soldered MPU6050 or ADXL345 and female-to-female wires enable physical sensing. The live measurements use the MPU6050.
 
 The firmware has been cross-compiled for ESP-IDF 5.5. It has a 4 MiB factory app partition and a 1 MiB incident data partition. It uses USB serial first, plus a local Wi-Fi/MQTT option. The connected board was identified on COM8 via a CH343 bridge. Verify the port again after reconnecting.
 
 ## 1. Identify and flash the board
 
-Open this project folder in VS Code. Use the board USB-to-UART port and a data cable. In PowerShell:
+The checked-in models are ready to build. Use a Python 3.12 environment with Tk support for the desktop guide. These PowerShell commands run from the repository root. Build before uploading and confirm the board variant and port first.
 
 ```powershell
-& 'D:\robot-blackbox-tools\venv\Scripts\python.exe' -m serial.tools.list_ports
-& .\scripts\verify_build.ps1
-& .\scripts\build.ps1 -Port COM8
+python -m pip install platformio==6.2.0 pyserial==3.5
+python -m serial.tools.list_ports
+pio run -d firmware -e esp32s3
+pio run -d firmware -e esp32s3 --target upload --upload-port COM8
 ```
 
 Replace COM8 with the actual listed port. The last command builds and uploads the exact N16R8 application and partition table. It does not erase the entire flash. If auto-download fails, hold BOOT, briefly press RESET, release BOOT, then retry. Use an available USB-to-UART port and close other serial monitors.
 
-In VS Code, Tasks: Run Task offers host regression, build, flash and demo viewer commands.
+The optional development scripts under `scripts/` use a Windows staging directory on D: for the ESP-IDF toolchain. The PlatformIO commands above do not require this directory.
+
+For the live sensor demo, go to [motion setup](#6-optional-physical-motion-sensor). Sections 2 to 4 use locally prepared [robot torque fixtures](TORQUE_PIPELINE.md) that are excluded from Git.
 
 ## 2. Check the frozen models
 
 ```powershell
-$py = 'D:\robot-blackbox-tools\venv\Scripts\python.exe'
+$py = 'python'
 & $py blackbox_client.py --port COM8 stats
 & $py blackbox_client.py --port COM8 fixture
 & $py blackbox_client.py --port COM8 fixture --cnn
@@ -100,25 +103,58 @@ Unplug USB before wiring. Verify actual board pinout and module specifications. 
 | SCL | GPIO 9 |
 | MPU6050 INT or ADXL345 INT1 (optional) | GPIO 4 |
 
-For ADXL345, configure I2C mode as required by the breakout (CS high, SDO selects 0x53 or 0x1D). Its full-resolution acceleration data are converted to a common approximate 4096-counts-per-g representation. Calibrate scale and check axes before collecting data. The driver also supports the MPU6050 at 0x68/0x69. Both drivers have been compiled, not measured with sensors.
+For ADXL345, configure I2C mode as required by the breakout (CS high, SDO selects 0x53 or 0x1D). Its full-resolution acceleration data are converted to a common approximate 4096-counts-per-g representation. Calibrate scale and check axes before collecting data. The MPU6050 driver (0x68/0x69) was tested on the ESP32-S3. The ADXL345 path is untested on hardware.
 
-Collect whole independent sessions with the sensor secured to a small box. Keep the ESP32 on the desk with slack in the jumper wires. Use quiet/normal movement, repeated gentle taps and vibration sessions, including at least five independent captures per class.
+### Run the live test
+
+With the board flashed, close other serial monitors. Run `python motion_demo.py` with the CH343 UART bridge. Select **Start live test** and follow the 62-second sequence. The board saves each triggered clip. The host records prompt timing, device predictions and counter changes under `results/release_checks`. The trial stays outside the training dataset. For a different USB adapter, use `python motion_board.py live --port COM8` with your actual port.
+
+### Guided collection
+
+Close any serial monitor. Connect the board over its USB-to-UART port. From the project root, run the following command to open the guide. It uses Python with Tk and pyserial and detects the CH343 adapter.
 
 ```powershell
-& $py blackbox_client.py --port COM8 collect data/motion/normal/session01.csv --seconds 30
-& $py blackbox_client.py --port COM8 collect data/motion/tap/session01.csv --seconds 30
-& $py blackbox_client.py --port COM8 collect data/motion/vibration/session01.csv --seconds 30
+python -B .\motion_guide.py
 ```
 
-Use unique filenames for all sessions. After real collection:
+1. Tape the edges of the sensor board to a closed notebook or small empty box. Keep all exposed pins clear of metal. Leave the ESP32 on the desk with slack in the wires. Use the same setup for all three activities.
+2. Press **Start recording** once per 30-second session. Follow the instructions in the window. Each active session gives four cues at 3, 10, 17 and 24 seconds. Rest between cues.
+3. **Normal** begins with quiet recordings. For later normal sessions, slide the support slowly about 1 cm per cue.
+4. **Tap** means a single gentle fingertip tap on the support per cue. Leave the sensor, board and cables alone.
+5. **Vibration** means holding the support by its edge and gently wiggling it up and down a few millimeters for two seconds per cue. Do not lift the ESP32, pull on wires, or hit the desk.
+6. Choose **Save session** only if you followed the displayed instructions. If you missed a cue, bumped the support or saw it slip, choose **Redo**. Check the mounting if no event is detected. Avoid increasing impact force.
+7. Collect at least five separate recordings per class. Quitting between sessions is fine. The guide resumes using the files already in `data/motion`. Raw takes and quality reports are kept in `results/motion_sessions`. An unconfirmed take stays out of training. The guided checks catch discontinuities and missing events. Only the operator can verify what physically happened.
+
+To review accepted sessions without opening the serial port, run the following command. It compares each accepted CSV to the original capture and estimates how many of the four cues produced complete events. Inspect mismatched cues before training.
+
+```powershell
+python -B .\motion_capture.py
+```
+
+Keep all windows from each session together when splitting training and test data. The experiment measures responses to bench motions. Do not interpret these as verified collisions on an industrial robot.
+
+### Run the installed model
+
+The trained model is in the ESP32-S3 application. A restart returns the recorder to idle. Close the data collection window and any serial monitor before using the same port. Run these commands in the project root for a 30-second demonstration.
+
+```powershell
+$py = 'python'
+& $py -B .\motion_board.py live --seconds 30
+```
+
+Allow two seconds at the start, tap the support once, wait eight seconds, then gently wiggle its edge for two seconds. Predictions appear after the device has captured the following 768 samples, about 3.84 s at 200 Hz. A quiet sensor may produce no predictions because it did not trigger. The timed demonstration saves detected events to the board and writes a local log in `results/motion`. It returns to idle on completion.
+
+Use `motion_board.py arm` to keep motion recording enabled after the script exits, `motion_board.py idle` to stop recording, or `motion_board.py verify` to replay the reserved test clips in RAM. The latter requires the local test files. The live display and the standalone mode both use the trained classifier.
+
+### Retrain only when the dataset changes
 
 ```powershell
 uv run --no-project --python 3.12 --with "tensorflow==2.20.0" python motion_train.py --deploy
-& .\scripts\build.ps1 -Port COM8
+pio run -d firmware -e esp32s3 --target upload --upload-port COM8
 & $py blackbox_client.py --port COM8 motion --trained
 ```
 
-The trained mode is available only after real training and rebuilding. Without a motion model, run `motion` for a clearly labeled threshold baseline. The robot torque model is separate from the accelerometer model.
+Run the guide on a fresh checkout to collect your own dataset. The training command uses the accepted sessions and their original capture logs. It exports model headers. The build command installs the updated firmware. The final command enables trained motion mode. Omit `--trained` for the threshold baseline. Robot torque inference remains separate.
 
 ## 7. Evidence to save
 

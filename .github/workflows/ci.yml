@@ -18,8 +18,12 @@ jobs:
           ./results/edge_test
           g++ -std=c++17 -O2 -Wall -Wextra -Werror edge/test_wire_fixture.cpp -o results/wire_test
           ./results/wire_test > results/wire_fixture.hex
-      - name: Transport and MQTT chunk tests
-        run: python -m unittest -v test_transport test_mqtt test_board_replay
+      - name: Check published bench results and embedded model bytes
+        run: python scripts/check_results.py
+      - name: Transport, MQTT, replay and motion capture tests
+        run: |
+          python -m pip install pyserial==3.5
+          python -m unittest -v test_transport test_mqtt test_board_replay test_motion_capture
   firmware:
     runs-on: ubuntu-latest
     steps:
@@ -41,4 +45,6 @@ jobs:
       - name: Install reference inference runtime
         run: pip install tensorflow==2.20.0
       - name: Verify quantized inputs, outputs and retention choices
-        run: python model_regression.py
+        run: |
+          python model_regression.py
+          python scripts/check_results.py --inference

@@ -1,78 +1,177 @@
-"""Train a source-specific INT8 motion classifier from separately recorded sessions.
-Folders: data/motion/{normal,tap,vibration}/*.csv, each from a separate capture session.
-No synthetic training output is deployed automatically.
-"""
-import argparse,csv,json
+"""Train the motion model using complete recordings as split units."""
+
+import argparse
+import hashlib
+import json
+import os
 from pathlib import Path
+
+os.environ.setdefault("TF_ENABLE_ONEDNN_OPTS", "0")
+os.environ.setdefault("TF_CPP_MIN_LOG_LEVEL", "2")
 import numpy as np
 import tensorflow as tf
-from cnn_experiment import header_bytes,infer
-LABELS=("normal","tap","vibration")
 
-def features(signal):
-    values=np.asarray(signal,dtype=np.float32)
-    d=values.astype(np.float64)
-    return np.array([d.mean(),d.std(),np.sqrt(np.mean(d*d)),np.ptp(values),np.max(np.abs(np.diff(values)))],dtype=np.float32)
-def windows(path,label):
-    data=np.loadtxt(path,delimiter=",",skiprows=1,ndmin=2)
-    if data.shape[1]!=5 or not np.isfinite(data).all():raise ValueError(f"Bad capture: {path}")
-    indices=data[:,0]
-    segments=np.split(data,np.flatnonzero(np.diff(indices)!=1)+1)
-    result=[]
-    for segment in segments:
-        # Recompute magnitude from XYZ to use the same physical values as firmware.
-        x=np.sqrt(np.sum(segment[:,1:4]**2,axis=1)).astype(np.float32)
-        if label=="normal":
-            result.extend(features(x[i:i+1024]) for i in range(0,len(x)-1023,1024))
-        else:
-            # Same causal trigger as the first sensor firmware, kept fixed in this experiment.
-            background=0.;ready=256;trigger=None
-            for i,value in enumerate(x):
-                diff=abs(value-x[i-8]) if i>=8 else 0.
-                if i>=ready and trigger is None and diff>=max(.25,5*background):
-                    trigger=i;ready=i+1000
-                if trigger is None and i>=8:background+=.002*(diff-background)
-                if trigger is not None and i==trigger+767:
-                    result.append(features(x[trigger-256:trigger+768]));trigger=None
-    return np.array(result,dtype=np.float32).reshape(-1,5)
-def main():
-    p=argparse.ArgumentParser(description=__doc__);p.add_argument("--data",default="data/motion");p.add_argument("--out",default="results/motion");p.add_argument("--deploy",action="store_true");a=p.parse_args()
-    root=Path(a.data);out=Path(a.out);out.mkdir(exist_ok=True,parents=True)
-    train_x=[];train_y=[];test_x=[];test_y=[];groups=[]
-    rng=np.random.default_rng(2027)
-    for target,label in enumerate(LABELS):
-        files=sorted((root/label).glob("*.csv"))
-        if len(files)<5:raise ValueError(f"Collect at least five independent {label} sessions")
-        order=rng.permutation(len(files))
-        heldout=set(order[:max(1,len(files)//5)])
-        for index,path in enumerate(files):
-            f=windows(path,label)
-            if len(f)==0:raise ValueError(f"No complete {label} windows in {path}; collect a longer session or label again")
-            sets=(test_x,test_y) if index in heldout else (train_x,train_y)
-            sets[0].extend(f);sets[1].extend([target]*len(f))
-            groups.append(dict(file=str(path),label=label,test=index in heldout,windows=len(f)))
-    x=np.asarray(train_x,np.float32);y=np.asarray(train_y);z=np.asarray(test_x,np.float32);truth=np.asarray(test_y)
-    mean=x.mean(axis=0,dtype=np.float64);scale=x.std(axis=0,dtype=np.float64);scale=np.where(scale>1e-8,scale,1.)
-    x=((x-mean).astype(np.float32)/scale).astype(np.float32)
-    z=((z-mean).astype(np.float32)/scale).astype(np.float32)
+from cnn_experiment import header_bytes, infer
+from motion_dataset import LABELS, features, load
+
+
+def fit(raw, y):
+    # Learn every preprocessing constant on this fold alone.
+    mean = raw.mean(axis=0, dtype=np.float64)
+    scale = raw.std(axis=0, dtype=np.float64)
+    scale = np.where(scale > 1e-8, scale, 1.0)
+    x = normalize(raw, mean, scale)
+    tf.keras.backend.clear_session()
     tf.keras.utils.set_random_seed(2027)
-    model=tf.keras.Sequential([tf.keras.layers.Input((5,)),tf.keras.layers.Dense(16,activation="relu"),tf.keras.layers.Dense(8,activation="relu"),tf.keras.layers.Dense(3,activation="softmax")])
-    model.compile(optimizer="adam",loss="sparse_categorical_crossentropy")
-    model.fit(x,y,epochs=60,batch_size=16,verbose=0)
-    c=tf.lite.TFLiteConverter.from_keras_model(model);c.optimizations=[tf.lite.Optimize.DEFAULT]
-    order=rng.permutation(len(x))[:min(len(x),250)]
-    c.representative_dataset=lambda:([x[i:i+1]] for i in order)
-    c.target_spec.supported_ops=[tf.lite.OpsSet.TFLITE_BUILTINS_INT8]
-    c.inference_input_type=c.inference_output_type=tf.int8
-    blob=c.convert();path=out/"motion_int8.tflite";path.write_bytes(blob)
-    prediction,_,inp,_,ops=infer(path,z);pred=prediction.argmax(axis=1)
-    matrix=np.zeros((3,3),dtype=int)
-    for actual,chosen in zip(truth,pred):matrix[actual,chosen]+=1
-    summary=dict(classes=LABELS,sessions=groups,confusion=matrix.tolist(),test_accuracy=float((truth==pred).mean()),operators=ops,model_bytes=len(blob))
-    (out/"metrics.json").write_text(json.dumps(summary,indent=2))
-    print(json.dumps(summary,indent=2))
+    model = tf.keras.Sequential(
+        [
+            tf.keras.Input(shape=(x.shape[1],)),
+            tf.keras.layers.Dense(16, activation="relu"),
+            tf.keras.layers.Dense(8, activation="relu"),
+            tf.keras.layers.Dense(3, activation="softmax"),
+        ]
+    )
+    model.compile(optimizer=tf.keras.optimizers.Adam(0.003), loss="sparse_categorical_crossentropy")
+    rng = np.random.default_rng(2027)
+    weights = (len(y) / (3 * np.bincount(y, minlength=3)))[y].astype(np.float32)
+    for _ in range(90):
+        order = rng.permutation(len(y))
+        for i in range(0, len(y), 16):
+            ids = order[i : i + 16]
+            model.train_on_batch(x[ids], y[ids], sample_weight=weights[ids])
+    return model, mean, scale, x
+
+
+def normalize(raw, mean, scale):
+    return ((raw - mean).astype(np.float32) / scale).astype(np.float32)
+
+
+def metrics(y, pred):
+    mat = np.zeros((3, 3), int)
+    np.add.at(mat, (y, pred), 1)
+    denom = mat.sum(axis=0) + mat.sum(axis=1)
+    return dict(
+        confusion=mat.tolist(),
+        accuracy=float(np.mean(y == pred)),
+        correct=int(sum(y == pred)),
+        total=len(y),
+        macro_f1=float(np.mean(2 * mat.diagonal() / np.maximum(1, denom))),
+    )
+
+
+def select(variants, y, fold):
+    scores = {}
+    for name, raw in variants.items():
+        results = np.full_like(y, -1)
+        for k in range(4):
+            dev = (fold >= 0) & (fold != k)
+            val = fold == k
+            net, mu, sd, _ = fit(raw[dev], y[dev])
+            results[val] = net(normalize(raw[val], mu, sd), training=False).numpy().argmax(1)
+        scores[name] = metrics(y[fold >= 0], results[fold >= 0])
+        print("Development only", name, scores[name], flush=True)
+    return max(scores, key=lambda k: scores[k]["macro_f1"]), scores
+
+
+def main():
+    p = argparse.ArgumentParser(description=__doc__)
+    p.add_argument("--data", default="data/motion")
+    p.add_argument("--out", default="results/motion")
+    p.add_argument("--deploy", action="store_true", help="Export C++ headers for a firmware build.")
+    a = p.parse_args()
+    root, out = Path(a.data), Path(a.out)
+    real = root.resolve() == Path("data/motion").resolve()
+    if not real and (a.deploy or out.resolve() == Path("results/motion").resolve()):
+        p.error("Use a separate --out and omit --deploy for non-production data.")
+    out.mkdir(parents=True, exist_ok=True)
+    groups, records, clips = load(root, check_logs=real)
+    (out / "session_audit.json").write_text(json.dumps(groups, indent=2))
+    y = np.array([r["target"] for r in records], np.int32)
+    fold = np.array([r["fold"] for r in records])
+    dev, test = fold >= 0, fold < 0
+    variants = {
+        key: np.array([features(clip, temporal) for clip in clips], np.float32)
+        for key, temporal in (("original", False), ("temporal", True))
+    }
+    choice, scores = select(variants, y, fold)
+    print("Frozen selection", choice, flush=True)
+    raw = variants[choice]
+    model, mean, scale, x = fit(raw[dev], y[dev])
+    z = normalize(raw[test], mean, scale)
+    model.save(out / "motion_fp32.keras")
+    fp_pred = model(z, training=False).numpy().argmax(1)
+    converter = tf.lite.TFLiteConverter.from_keras_model(model)
+    converter.optimizations = [tf.lite.Optimize.DEFAULT]
+    converter.representative_dataset = lambda: ([row[None, :]] for row in x)
+    converter.target_spec.supported_ops = [tf.lite.OpsSet.TFLITE_BUILTINS_INT8]
+    converter.inference_input_type = converter.inference_output_type = tf.int8
+    blob = converter.convert()
+    path = out / "motion_int8.tflite"
+    path.write_bytes(blob)
+    prediction, inputs, inp, output, ops = infer(path, z)
+    if (
+        inp["dtype"] != np.int8
+        or output["dtype"] != np.int8
+        or set(ops) - {"FULLY_CONNECTED", "SOFTMAX"}
+    ):
+        raise ValueError("Unsupported model for the TFLM resolver")
+    s, zero = inp["quantization"]
+    clips[test].astype("<f4").tofile(out / "test_clips.f32")
+    inputs.tofile(out / "test_inputs.i8")
+    prediction.tofile(out / "test_scores.i8")
+    test_ids = np.flatnonzero(test)
+    cases = [
+        dict(
+            records[idx],
+            host_input=inputs[i].tolist(),
+            scores=prediction[i].tolist(),
+            host_prediction=int(prediction[i].argmax()),
+        )
+        for i, idx in enumerate(test_ids)
+    ]
+    (out / "test_cases.json").write_text(json.dumps(cases, indent=2))
+    q = metrics(y[test], prediction.argmax(1))
+    summary = dict(
+        classes=LABELS,
+        sessions=groups,
+        seed=2027,
+        train_windows=int(dev.sum()),
+        model=choice,
+        development_cv=scores,
+        fp32_test=metrics(y[test], fp_pred),
+        int8_test=q,
+        confusion=q["confusion"],
+        test_accuracy=q["accuracy"],
+        operators=ops,
+        model_bytes=len(blob),
+        sha256=hashlib.sha256(blob).hexdigest(),
+        mean=mean.tolist(),
+        scale=scale.tolist(),
+        input_quantization=[s, zero],
+        output_quantization=list(output["quantization"]),
+        tf_version=tf.__version__,
+    )
+    (out / "metrics.json").write_text(json.dumps(summary, indent=2))
+    print("INT8 held-out sessions", q, "bytes", len(blob), "ops", ops, flush=True)
     if a.deploy:
-        s,zero=inp["quantization"]
-        Path("firmware_assets/motion_model.h").write_text(header_bytes("motion_data",blob))
-        Path("firmware_assets/motion_config.h").write_text("#pragma once\ninline constexpr double motion_mean[5]={"+",".join(map(str,mean))+"};\ninline constexpr double motion_scale[5]={"+",".join(map(str,scale))+"};\n"+f"inline constexpr float motion_input_scale={s:.12g}f;\ninline constexpr int motion_input_zero={zero};\ninline constexpr int motion_target_output=1;\n")
-if __name__=="__main__":main()
+        assets = Path("firmware_assets")
+        (assets / "motion_int8.tflite").write_bytes(blob)
+        (assets / "motion_model.h").write_text(header_bytes("motion_data", blob))
+        config = (
+            "#pragma once\n"
+            + ("#define BLACKBOX_TEMPORAL 1\n" if choice == "temporal" else "")
+            + f"inline constexpr double motion_mean[{len(mean)}]={{"
+            + ",".join(map(str, mean))
+            + "};\n"
+            + f"inline constexpr double motion_scale[{len(scale)}]={{"
+            + ",".join(map(str, scale))
+            + "};\n"
+            + f"inline constexpr float motion_input_scale={s:.12g}f;\n"
+            f"inline constexpr int motion_input_zero={zero};\n"
+            "inline constexpr int motion_target_output=1;\n"
+        )
+        (assets / "motion_config.h").write_text(config)
+
+
+if __name__ == "__main__":
+    main()

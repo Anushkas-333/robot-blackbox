@@ -20,11 +20,11 @@ The laptop plays back recorded KUKA joint torque at 1,000 samples per second. Th
 
 ## Reproduce the experiment
 
-With a USB data cable on the UART socket and no other serial monitor using COM8, run these commands in VS Code PowerShell.
+After [preparing the local torque fixtures](TORQUE_PIPELINE.md), export the stream with `uv run python export_stream.py`. With a USB data cable on the UART socket and no other serial monitor using COM8, run these commands in VS Code PowerShell.
 
 ```powershell
 Set-Location "$env:USERPROFILE\Documents\robot-blackbox"
-$py = 'D:\robot-blackbox-tools\venv\Scripts\python.exe'
+$py = 'python'
 & $py blackbox_client.py --port COM8 stats
 & $py board_replay_check.py --port COM8 --load 75 --manual-reset
 & $py board_results.py
@@ -33,7 +33,7 @@ $py = 'D:\robot-blackbox-tools\venv\Scripts\python.exe'
 
 Wait for the prompt before tapping RST or EN. Keep USB connected. A successful test reports five True values. If a run stops with records pending, use `& $py blackbox_client.py --port COM8 fetch --policy ai` to preserve them before starting again.
 
-## Résumé wording
+## Reproduced measurements
 
 - Benchmarked two INT8 models on ESP32-S3 using 116 held-out robot torque clips. The feature model retained 21 of 27 collision clips in a four-slot-per-batch test.
 - Tested a FreeRTOS recorder across four background load settings and verified zero missing samples in 240,000 replayed samples after a UART interrupt change. Validated flash recovery after a controlled partial write.

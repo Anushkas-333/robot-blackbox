@@ -210,7 +210,9 @@ void processing_task(void*){
         inference.request=h.sequence;inference.generation=generation;
         if(h.type==wire::Mode&&h.length==8){
             unsigned requested=wire::get<uint32_t>(b),which=wire::get<uint32_t>(b+4);
-            if(requested>3 || which>2 || (requested<=1&&which>1) ||
+            // Mode 0 also accepts held-out motion clips for on-board comparisons.
+            // Mode 1 remains torque-only. No fixture writes to the flash journal.
+            if(requested>3 || which>2 || (requested==1&&which>1) ||
                (requested==2&&which!=0) || (requested==3&&which!=0&&which!=2)){
                 error(h.sequence,"unsupported mode/model");continue;
             }
@@ -328,12 +330,17 @@ void motion_task(void*){
     static wire::Packet packet;
     for(;;){
         unsigned current=mode.load();uint32_t e=epoch.load();
-        if(current<2){running=false;vTaskDelay(pdMS_TO_TICKS(50));continue;}
+        if(running&&(current<2||e!=previous)){
+            if(!sensor.stop()){++sensor_errors;vTaskDelay(pdMS_TO_TICKS(50));continue;}
+            running=false;
+        }
+        if(current<2){vTaskDelay(pdMS_TO_TICKS(50));continue;}
         if(!running||e!=previous){
             if(!sensor.begin()){++sensor_errors;vTaskDelay(pdMS_TO_TICKS(1000));continue;}
             index=0;running=true;previous=e;
         }
         ulTaskNotifyTake(pdTRUE,pdMS_TO_TICKS(25));
+        if(epoch.load()!=e||mode.load()!=current)continue;
         int n=sensor.poll(samples,20);
         if(n<0){
             if(n==-2)++sensor_overflows;else ++sensor_errors;

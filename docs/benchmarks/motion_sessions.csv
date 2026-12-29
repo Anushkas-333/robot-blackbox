@@ -1,0 +1,16 @@
+class,session,split,dev_fold,samples,rate_hz,windows,triggered_windows,cues,matched_cues,sample_gaps,sensor_errors,overflows
+normal,session01,development,1,5955,199.759,5,0,,,0,0,0
+normal,session02,development,0,5992,199.759,5,0,,,0,0,0
+normal,session03,development,2,5992,199.759,4,3,,,0,0,0
+normal,session04,test,,5994,199.793,5,1,,,0,0,0
+normal,session05,development,3,5996,199.793,4,1,,,0,0,0
+tap,session01,development,2,5992,199.793,4,4,4,4,0,0,0
+tap,session02,development,3,5993,199.724,4,4,4,4,0,0,0
+tap,session03,test,,5994,199.759,4,4,4,4,0,0,0
+tap,session04,development,0,5993,199.793,3,3,4,3,0,0,0
+tap,session05,development,1,5992,199.828,4,4,4,4,0,0,0
+vibration,session01,development,0,5993,199.759,2,2,4,2,0,0,0
+vibration,session02,development,3,5992,199.759,3,3,4,3,0,0,0
+vibration,session03,test,,5992,199.793,4,4,4,4,0,0,0
+vibration,session04,development,1,5994,199.759,4,4,4,4,0,0,0
+vibration,session05,development,2,5992,199.759,4,4,4,4,0,0,0

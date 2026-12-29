@@ -1,95 +1,88 @@
 # Robot Black Box
 
-**An ESP32-S3 incident recorder for investigating robot collisions.** It scores torque recordings on the device, preserves evidence across resets and sends higher-priority clips to a laptop first.
+**An ESP32-S3 incident recorder that decides which robot signals to keep when memory is limited.**
 
-[Hardware results](docs/HARDWARE_TEST_LOG.md) · [Run the USB demo](docs/USB_DEMO.md) · [Firmware](firmware/main/main.cpp) · [Benchmark CSV](docs/benchmarks/load_results.csv)
+[![Regression checks](https://github.com/Anushkas-333/robot-blackbox/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/Anushkas-333/robot-blackbox/actions/workflows/ci.yml)
 
-## What happens when storage competes with incoming data?
+[Six-page project overview](docs/Robot_Black_Box.pdf) · [Firmware](firmware/main/main.cpp) · [Hardware tests](docs/HARDWARE_TEST_LOG.md) · [Motion results](docs/MOTION_RESULTS.md) · [Benchmark data](docs/benchmarks/)
 
-The first firmware missed **128 samples** in each of two tests at the highest background load. The gaps occurred immediately after the recorder completed an incident window. Moving the UART interrupt handler into internal instruction RAM let the ESP32 keep receiving serial data while flash was busy. The revised firmware received **240,000 samples across four one-minute replays with no observed gaps**.
+A fault can happen before a robot has a chance to report it. This prototype keeps a rolling signal history, captures the onset of an event, and runs an INT8 neural network on the microcontroller. It can recover complete recordings after a reset and send the most important ones to a laptop first.
 
-![Missing samples by firmware version and processing latency on the ESP32-S3](docs/board_load.png)
+![Two motion clips read from ESP32 flash. The model labeled a brief spike as a tap and a longer burst as vibration.](docs/motion_signals.png)
 
-Each run used the same recorded KUKA joint-torque segment at 1 kHz. The 11 windows in each run represent repeated captures of the same events. The percentages describe a programmed background task. Actual processor utilization was not measured.
+*Two real MPU6050 captures, plotted on the same scale. The labels are predictions. The vertical line marks the trigger.*
+
+## What the tests showed
+
+| Experiment | Result | What was measured |
+|---|---|---|
+| [Limited storage](docs/benchmarks/retention.json) | **21/27** collision clips kept by a five-feature model, **9/27** by a CNN | 116 prerecorded KUKA torque clips from two held-out trials. Each of six batches had four recording slots. |
+| [Replay under load](docs/benchmarks/load_results.csv) | **0 observed gaps in 240,000 samples** after a UART fix | Four one-minute replays of the same 1 kHz input at different programmed loads. |
+| [Motion classification](docs/benchmarks/motion_predictions.csv) | **12/13** held-out clips classified correctly | An independent motion model trained from MPU6050 sessions. All 13 board predictions matched the laptop. |
+| [Fresh live test](docs/MOTION_RESULTS.md#live-trial) | **6/6 events saved**, **4/6 labels matched** | Six new timed movements. The model labeled one tap as vibration and one vibration as normal. |
+| [Recovery](docs/benchmarks/recovery.json) | Earlier record recovered, incomplete write skipped | A diagnostic build restarted after writing 2,048 of 4,096 payload bytes. |
+
+The four-slot test measures which recordings survive a memory limit. The live recorder journals complete triggered clips to flash and uses the score to rank transfers. The motion experiment uses a separate sensor, dataset and model.
 
 ## How it works
 
-```text
-Recorded torque over USB → adaptive trigger → 1,024-sample window
-                                                   ↓
-Laptop viewer ← verified transfer ← flash journal ← INT8 score
-```
-
-1. **Detect** abrupt changes using a threshold that adapts to recent signal noise. Keep 256 samples before the trigger and 768 starting at the trigger.
-2. **Score** each window using five time-domain features and a quantized neural network. Compare it with a small convolutional network on the same input clips.
-3. **Record** complete windows with a checksum and write the commit marker last. Separate FreeRTOS tasks handle reception, detection, inference, storage and transfer.
-4. **Recover** complete records on restart. Reclaim a record only after the laptop verifies and acknowledges its contents.
-
-## What the hardware tests showed
-
-| Test | Observation |
+| Stage | Implementation |
 |---|---|
-| Four-slot recording policy | In six batches of 116 total held-out clips, the feature model retained 21 of 27 collision clips. The CNN retained 9. |
-| Median processing time per clip | 2.943 ms for the feature model and 4.017 ms for the CNN on the initial build. |
-| Continuous USB replay | The final 75% load run received 938 of 938 blocks and recovered all 11 windows after reset. |
-| Interrupted append | A controlled restart after 2,048 of 4,096 payload bytes preserved the previous record. The recorder skipped the incomplete record. |
+| Acquire | Replay KUKA torque at **1 kHz** over USB-UART or sample an [MPU6050](firmware/main/sensor.hpp) at **200 Hz** over I²C. |
+| Trigger | A [rolling buffer](edge/detector.hpp) keeps 256 samples before an abrupt change, then captures 768 samples starting at the trigger. |
+| Score | [TensorFlow Lite Micro](firmware/main/classifier.hpp) runs an INT8 feature model or CNN for torque, or an [eight-feature classifier](edge/motion_features.hpp) for normal motion, taps and vibration. |
+| Preserve | The [flash journal](edge/journal.hpp) writes a checksum and commits each complete record last. Unacknowledged records are protected from eviction. |
+| Recover | A [Python receiver](edge_transport.py) checks the payload and stores it locally before acknowledging it. FreeRTOS tasks separate acquisition, inference, flash writes and transfer. |
 
-The four-slot experiment tests which clips to keep in limited RAM. Continuous replay stores complete triggers in flash and ranks them for transfer. Retention and detection accuracy measure different outcomes.
+The motion model occupies **3,400 bytes** and used **3,136 bytes** of its 16 KiB tensor arena. Median preprocessing and inference took **4.419 ms** per complete motion clip. Capturing the post-trigger portion takes **3.84 seconds** at 200 Hz. The recorder is for diagnostics and does not control the robot.
 
-**Limits.** These tests use prerecorded industrial robot data. A controlled restart does not establish behavior during an electrical brownout. Wireless and live-sensor validation are deferred. The recorder is a diagnostic prototype. It does not control a robot.
+## A firmware bug that cost 128 samples
 
-## Try it without hardware
+At the highest test load, two 64-sample UART blocks went missing during flash activity. Moving the UART interrupt handler into internal instruction RAM let it run while the flash cache was unavailable. The [full log](docs/HARDWARE_TEST_LOG.md) includes the original failures and the readings after the change.
 
-Run the portable tests from a clone using Python 3.12 and a C++17 compiler. No robot dataset is needed for these checks.
+![Original and revised firmware compared across four load settings](docs/board_load.png)
 
-```bash
-mkdir -p results
-g++ -std=c++17 -O2 -Wall -Wextra -Werror edge/test_core.cpp -o results/edge_test
-./results/edge_test
-g++ -std=c++17 -O2 -Wall -Wextra -Werror edge/test_wire_fixture.cpp -o results/wire_test
-./results/wire_test > results/wire_fixture.hex
-python -m unittest -v test_transport test_mqtt test_board_replay
-```
+The percentages are background task settings. Actual CPU utilization was not measured.
 
-The frozen model check uses derived features included in this repository.
+## Run the checks
+
+**No hardware or dataset required.** In a clone, use Python 3.12 from the repository root.
 
 ```bash
-uv run --no-project --python 3.12 --with "tensorflow==2.20.0" python model_regression.py
+python scripts/check_results.py
 ```
 
-For hardware setup, see the [board guide](docs/BOARD_BRINGUP.md). The [hardware log](docs/HARDWARE_TEST_LOG.md) includes the laptop versus device score differences. See [software validation](SOFTWARE_RESULTS.md) and [held-out trials](SOFTWARE_RESULTS_EXTENDED.md) for the earlier research experiments. Paths under `results/` refer to generated local files. The repository includes [measured summaries](docs/benchmarks/) and excludes raw waveforms, local device backups and generated dashboards.
+This checks the published session split, confusion matrix, cue outcomes, timing, UART totals and the model digest. To run the actual INT8 model on the 13 published input vectors, use [uv](https://docs.astral.sh/uv/).
 
-## Run the software phase again
-
-Use Python 3.12, uv and a C++17 compiler. On Windows the host build expects GCC from MSYS2 UCRT64 on PATH or at the standard installation location. The TensorFlow 2.20 environment is isolated from the scikit-learn project.
-
-Download the three joint-1 CSVs from the [prepared KUKA dataset](https://zenodo.org/records/6461868) into data/. Place the first collision and contact tar.zst archives in data/raw_data/. Original archives and generated binary data are ignored by Git.
-
-Use PowerShell in the project folder.
-
-```powershell
-uv sync
-uv run python train_model.py
-uv run --no-project --python 3.12 --with "tensorflow==2.20.0" python quantize_model.py
-uv run --no-project --python 3.12 --with "tensorflow==2.20.0" python benchmark_models.py
-uv run python export_clips.py
-uv run python prepare_raw_data.py
-uv run python validate_raw_trials.py
-uv run --no-project --python 3.12 --with "tensorflow==2.20.0" python validate_quantized_trials.py
-uv run python run_host_validation.py
-uv run --no-project --python 3.12 --with "tensorflow==2.20.0" python run_live_validation.py
-uv run python summarize_results.py
+```bash
+uv run --no-project --python 3.12 --with tensorflow==2.20.0 python scripts/check_results.py --inference
 ```
 
-Optional preliminary checks include feature_reference.py followed by feature_check.cpp, memory_sweep.py, compare_memory.py and fault_test.py. Build the C++ checks with the UCRT64 bin directory on PATH.
+For the C++17 recorder, transport and capture tests, see [portable tests](docs/TESTING.md). GitHub Actions also cross-compiles the firmware. The physical bench tests are documented separately.
 
-## Data sources
+## Run it on an ESP32-S3
 
-- [Prepared joint torque data](https://zenodo.org/records/6461868)
-- [Raw collision trials](https://zenodo.org/records/21927431)
-- [Raw intentional contact trials](https://zenodo.org/records/21941203)
-- [Zhang et al. original collision detection study](https://doi.org/10.1109/TASE.2020.2997094)
+The tested board has 16 MB flash and 8 MB octal PSRAM. Follow the [wiring and flash guide](docs/BOARD_BRINGUP.md) before running the demo. The trained models are included. For the CH343 USB bridge, a local Python 3.12 environment with Tk and pyserial can launch the guided motion test directly.
 
-Data is credited to the original researchers. This project studies how record selection, model precision, memory capacity and input interruptions affect retained evidence. It is a diagnostic software prototype.
+```bash
+python -m pip install pyserial==3.5
+python motion_demo.py
+```
 
-Development and testing involved substantial AI coding assistance. The hardware log distinguishes on-device measurements, replay experiments and simulations.
+Use **Start live test** and follow the six prompts. The 62-second run records the device predictions separately from training and returns to idle. For a headless demo use `python motion_board.py live --port COM8 --seconds 30`, substituting your serial port.
+
+- [Record new motion sessions and retrain](docs/BOARD_BRINGUP.md#guided-collection)
+- [Rebuild the torque experiments](docs/TORQUE_PIPELINE.md) and [run the USB replay](docs/USB_DEMO.md)
+- [Inspect the production model assets](firmware_assets/) and [test evidence](docs/benchmarks/)
+
+## Data and scope
+
+The torque experiments use published robot recordings from [Zhang et al.](https://doi.org/10.1109/TASE.2020.2997094) and the associated [prepared data](https://zenodo.org/records/6461868), [collision trials](https://zenodo.org/records/21927431) and [intentional contact trials](https://zenodo.org/records/21941203).
+
+The motion dataset contains **89,856 readings from 15 sessions** on a bench-mounted accelerometer. One full session per class was reserved for testing. These results do not establish performance on a live industrial robot or on other mounting surfaces. Wireless transfer has been tested with a local broker and a simulated sender. Physical brownout recovery remains untested.
+
+The repository includes derived test inputs, model weights and benchmark summaries. Raw sensor sessions, device backups and private network settings stay local.
+
+**Anushka Saxena** · Electronics and Communication Engineering, JIIT Noida
+
+Development and testing used AI coding assistance. The [test notes](docs/TESTING.md) distinguish host simulations, device replay and live measurements.
